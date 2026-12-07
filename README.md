@@ -28,9 +28,38 @@ completion-order iterator and collecting spawned futures in submission order.
 
 ## Run The Minimal Cangjie Comparison
 
-The standalone minimal suite contains only a fixed-total CPU comparison and a
-trivial-task scheduling comparison. It alternates measurement order between
-`threadScope` and `spawn` to reduce ordering bias.
+The standalone minimal suite compares uniform CPU work, increasing CPU work
+(lightest tasks submitted first), decreasing CPU work (heaviest tasks submitted
+first), base and heavy skewed pipelines with downstream processing, and
+trivial-task scheduling.
+It alternates measurement order between `threadScope` and `spawn` to reduce
+ordering bias.
+
+The uniform, increasing/decreasing skew, and base pipeline cases use exactly
+20 million iterations across 1, 2, 4, 8, 16, or 32 tasks. The increasing/decreasing
+skew cases allocate work with linear weights `1…N`, rounding cumulative allocations
+to preserve the total, and reverse the same tasks for decreasing work. Earlier
+tasks tend to finish first in the increasing case and last in the
+decreasing case; actual completion order depends on scheduling. Result collection
+only computes a checksum, with no downstream CPU processing.
+
+The `pipeline_skew_overlap` case splits its 20 million iterations into 12 million
+producer iterations and 8 million serial downstream iterations. With multiple
+tasks, the first producer does 10 million iterations and the remaining producers
+share 2 million; each result triggers an equal share of downstream work. With one
+task, that producer does all 12 million iterations, providing a control with no
+possible overlap. Both APIs perform identical work and produce matching checksums.
+Completion-order iteration lets `threadScope` process light results while the
+straggler runs; submission-order `Future.get()` delays processing until it finishes.
+This demonstrates a benefit of the provided completion-order API; a custom
+completion queue built on `spawn` could also provide that overlap.
+
+The separate `pipeline_skew_overlap_heavy` case scales every stage by 10, for
+200 million iterations total: 100 million for the slow producer, 20 million
+shared across light producers, and 80 million in serial downstream processing.
+The one-task control performs 120 million producer iterations plus 80 million
+downstream iterations. It uses the same task counts, warmups, alternating order,
+and 15 measured samples as the base case.
 
 ```powershell
 cd minimal-benchmark
@@ -88,3 +117,4 @@ python tools/compare_benchmarks.py results/cangjie-structured-benchmark.csv resu
 
 The report includes a dedicated within-Cangjie `threadScope` versus `spawn`
 comparison and keeps the Swift comparison separate.
+# internal-wiki
